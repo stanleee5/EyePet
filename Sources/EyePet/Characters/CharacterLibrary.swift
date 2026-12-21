@@ -24,35 +24,52 @@ struct CharacterLibrary {
 
     func characters() -> [CharacterInfo] {
         var entries: [String: CharacterInfo] = [:]
-        for folder in [bundled, root].compactMap({ $0 }) {
-            for item in scan(folder) { entries[item.id] = item }
+        for root in [bundled, root].compactMap({ $0 }) {
+            for folder in directories(in: root) {
+                let name = folder.lastPathComponent
+                if let item = character(in: folder, group: entries[name]?.group) {
+                    entries[item.id] = item
+                } else {
+                    for child in directories(in: folder) {
+                        if let item = character(in: child, group: name) { entries[item.id] = item }
+                    }
+                }
+            }
         }
-        return entries.values.sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+        return entries.values.sorted { lhs, rhs in
+            switch (lhs.group, rhs.group) {
+            case let (a?, b?) where a != b:
+                let order = a.localizedStandardCompare(b)
+                return order == .orderedSame ? a < b : order == .orderedAscending
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return lhs.id.localizedStandardCompare(rhs.id) == .orderedAscending
+            }
+        }
     }
 
-    private func scan(_ root: URL) -> [CharacterInfo] {
-        let fm = FileManager.default
-        guard let folders = try? fm.contentsOfDirectory(
+    private func directories(in root: URL) -> [URL] {
+        let urls = try? FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles
-        ) else { return [] }
+        )
+        return (urls ?? []).filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
 
-        return folders
-            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-            .compactMap { folder -> CharacterInfo? in
-                let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-                var poses: [PetPose: URL] = [:]
-                for file in files.sorted(by: { $0.path < $1.path }) where Self.imageExtensions.contains(file.pathExtension.lowercased()) {
-                    let overlay = Sprite.isOverlay(file)
-                    let stem = overlay ? file.deletingPathExtension().deletingPathExtension() : file.deletingPathExtension()
-                    guard let pose = PetPose(rawValue: stem.lastPathComponent.lowercased()) else { continue }
-                    // 전체 이미지가 있으면 우선한다. idle은 반드시 독립된 이미지여야 한다.
-                    if overlay && (pose == .idle || poses[pose] != nil) { continue }
-                    poses[pose] = file
-                }
-                guard let idle = poses[.idle], let thumbnail = Self.thumbnail(folder: folder, idle: idle) else { return nil }  // idle 이미지는 필수
-                return CharacterInfo(id: folder.lastPathComponent, folder: folder, files: poses,
-                                     thumbnail: thumbnail)
-            }
+    private func character(in folder: URL, group: String?) -> CharacterInfo? {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        var poses: [PetPose: URL] = [:]
+        for file in files.sorted(by: { $0.path < $1.path }) where Self.imageExtensions.contains(file.pathExtension.lowercased()) {
+            let overlay = Sprite.isOverlay(file)
+            let stem = overlay ? file.deletingPathExtension().deletingPathExtension() : file.deletingPathExtension()
+            guard let pose = PetPose(rawValue: stem.lastPathComponent.lowercased()) else { continue }
+            // 전체 이미지가 있으면 우선한다. idle은 반드시 독립된 이미지여야 한다.
+            if overlay && (pose == .idle || poses[pose] != nil) { continue }
+            poses[pose] = file
+        }
+        guard let idle = poses[.idle], let thumbnail = Self.thumbnail(folder: folder, idle: idle) else { return nil }
+        return CharacterInfo(id: folder.lastPathComponent, group: group, folder: folder, files: poses,
+                             thumbnail: thumbnail)
     }
 
     /// 액자가 있으면 배경 + 캐릭터 + 틀을 합쳐서 썸네일로

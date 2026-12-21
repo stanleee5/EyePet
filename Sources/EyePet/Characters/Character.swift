@@ -16,6 +16,7 @@ enum PetPose: String, CaseIterable {
 
 struct CharacterInfo: Identifiable {
     let id: String  // 폴더 이름
+    let group: String?
     let folder: URL
     let files: [PetPose: URL]
     let thumbnail: NSImage?

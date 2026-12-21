@@ -1,0 +1,16 @@
+{
+  "base": "eyes_base.overlay.png",
+  "mask": "eyes_mask.png",
+  "eyes": [
+    {"x": 267.5, "y": 492.5, "rangeX": 22.0, "rangeY": 5.0},
+    {"x": 517.5, "y": 492.5, "rangeX": 22.0, "rangeY": 5.0}
+  ],
+  "irisRadius": 41.0,
+  "irisColor": "#9C4683",
+  "irisRingColor": "#0E080B",
+  "irisGradient": ["#574489", "#9C4683", "#7F6D96"],
+  "highlightStyle": "anime",
+  "pupilRadius": 16.4,
+  "pupilColor": "#312551",
+  "highlight": true
+}

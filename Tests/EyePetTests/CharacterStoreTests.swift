@@ -20,6 +20,20 @@ struct CharacterStoreTests {
         try data.write(to: folder.appendingPathComponent("idle.png"))
     }
 
+    @Test func groupsSortBeforeNaturalNamesAndRespectUserOverrides() throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let bundled = try #require(library.bundled)
+        for name in ["EdgeRunner/z", "MapleStory/pet10", "MapleStory/pet2", "MapleStory/pet1"] {
+            try add(name, to: bundled)
+        }
+        try add("aaa", to: library.root)
+        try add("pet1", to: library.root)
+        let items = library.characters()
+        #expect(items.map(\.id) == ["z", "pet1", "pet2", "pet10", "aaa"])
+        #expect(items.map(\.group) == ["EdgeRunner", "MapleStory", "MapleStory", "MapleStory", nil])
+        #expect(items[1].folder.deletingLastPathComponent().lastPathComponent == "user")
+    }
+
     @Test func userOverrideAndRefresh() async throws {
         defer { try? FileManager.default.removeItem(at: base) }
         let bundled = try #require(library.bundled)

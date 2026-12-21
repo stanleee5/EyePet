@@ -1,0 +1,11 @@
+{
+  "base": "eyes_base.overlay.png",
+  "mask": "eyes_mask.png",
+  "eyes": [
+    {"x": 420.0, "y": 288.0, "rangeX": 45.0, "rangeY": 12.0, "image": "pupil_0.png"},
+    {"x": 785.0, "y": 286.0, "rangeX": 45.0, "rangeY": 12.0, "image": "pupil_1.png"}
+  ],
+  "pupilRadius": 67.0,
+  "pupilColor": "#111111",
+  "highlight": false
+}
