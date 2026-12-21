@@ -67,6 +67,9 @@ final class PetState: ObservableObject {
     /// 운동을 마치고 축하 애니메이션까지 끝났을 때
     var onCompleted: (() -> Void)?
 
+    // 잠자기와 시스템 시각 변경의 영향을 받지 않는 운동용 시계.
+    private let uptime: () -> TimeInterval
+    private var stepDeadline: TimeInterval = 0
     private var ticker: Timer?
     private var lastNag = Date.distantPast
     private let defaults: UserDefaults
@@ -74,14 +77,16 @@ final class PetState: ObservableObject {
     /// 덮개를 닫아 잠든 때. 깨어날 때까지 알람 타이머를 멈춘다.
     private var sleptAt: Date?
 
-    init(defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
+    init(defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
+         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.uptime = uptime
         self.defaults = defaults
         self.now = now
         let saved = defaults.integer(forKey: Keys.interval)
-        let interval = saved > 0 ? saved : Self.defaultInterval
+        let interval = saved > 0 ? saved.clamped(to: Self.intervalRange) : Self.defaultInterval
         intervalMinutes = interval
         let savedSnooze = defaults.integer(forKey: Keys.snooze)
-        snoozeMinutes = savedSnooze > 0 ? savedSnooze : 5
+        snoozeMinutes = savedSnooze > 0 ? savedSnooze.clamped(to: Self.snoozeRange) : 5
         routine = defaults.data(forKey: Keys.routine)
             .flatMap { try? JSONDecoder().decode([ExerciseStep].self, from: $0) }
             .map(Self.sanitize) ?? Self.defaultRoutine
@@ -139,6 +144,7 @@ final class PetState: ObservableObject {
 
     func startExercise() {
         activeRoutine = routine.filter(\.enabled)
+        stepDeadline = uptime() + TimeInterval(activeRoutine[0].seconds)
         mode = .exercising(step: 0, remaining: activeRoutine[0].seconds)
         onExerciseStarted?()
     }
@@ -155,15 +161,15 @@ final class PetState: ObservableObject {
         scheduleNext()
         mode = .celebrating
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            if self?.mode == .celebrating { self?.mode = .idle }
-            self?.onCompleted?()
+            guard let self, self.mode == .celebrating else { return }
+            self.mode = .idle
+            self.onCompleted?()
         }
     }
 
-
     /// 맥북 덮개를 닫아 잠들 때
     func handleSleep() {
-        sleptAt = now()
+        if sleptAt == nil { sleptAt = now() }
     }
 
     /// 깨어나면 잠든 시간만큼 알람을 미룬다 (덮개를 닫은 동안은 타이머가 멈춘 것으로).
@@ -171,18 +177,19 @@ final class PetState: ObservableObject {
         refreshCompletedToday()
         guard let sleptAt else { return }
         self.sleptAt = nil
-        if mode == .idle { nextAlarm = nextAlarm.addingTimeInterval(now().timeIntervalSince(sleptAt)) }
+        if mode == .idle || mode == .celebrating {
+            nextAlarm = nextAlarm.addingTimeInterval(now().timeIntervalSince(sleptAt))
+        }
     }
 
     // MARK: - Timer
 
     func tick() {
         refreshCompletedToday()
+        guard sleptAt == nil else { return }
         switch mode {
         case .idle:
-            if sleptAt != nil {
-                break  // 깨어난 직후 handleWake보다 먼저 불려도 알람이 울리지 않게
-            } else if now() >= nextAlarm {
+            if now() >= nextAlarm {
                 mode = .alerting
                 nag()
             } else {
@@ -190,19 +197,30 @@ final class PetState: ObservableObject {
             }
         case .alerting:
             if now().timeIntervalSince(lastNag) >= Self.nagInterval { nag() }
-        case .exercising(let index, let remaining):
-            if remaining > 1 {
-                mode = .exercising(step: index, remaining: remaining - 1)
-            } else if index + 1 < activeRoutine.count {
-                NSSound(named: "Tink")?.play()
-                mode = .exercising(step: index + 1, remaining: activeRoutine[index + 1].seconds)
-            } else {
-                NSSound(named: "Glass")?.play()
-                mode = .awaitingConfirm
-            }
+        case .exercising(let index, _):
+            advanceExercise(from: index)
         case .awaitingConfirm, .celebrating:
             break
         }
+    }
+
+    // 지연된 tick은 이전 단계의 마감 시각을 기준으로 따라잡고 소리는 한 번만 낸다.
+    private func advanceExercise(from index: Int) {
+        let current = uptime()
+        var step = index
+        while current >= stepDeadline {
+            step += 1
+            guard step < activeRoutine.count else {
+                mode = .awaitingConfirm
+                NSSound(named: "Glass")?.play()
+                return
+            }
+            stepDeadline += TimeInterval(activeRoutine[step].seconds)
+        }
+        if step != index { NSSound(named: "Tink")?.play() }
+        let remaining = Int(ceil(stepDeadline - current))
+        let updated = PetMode.exercising(step: step, remaining: remaining)
+        if mode != updated { mode = updated }
     }
 
     private func nag() {

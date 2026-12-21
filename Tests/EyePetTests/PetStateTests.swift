@@ -57,8 +57,10 @@ struct PetStateTests {
 
     @Test func testMidnightDuringExerciseResetsCountAndKeepsProgress() {
         var now = date(20)
-        let state = PetState(defaults: defaultsWithCompletions(), now: { now })
+        var elapsed = 0.0
+        let state = PetState(defaults: defaultsWithCompletions(), now: { now }, uptime: { elapsed })
         state.startExercise()
+        elapsed += 1
         now = date(21)
         state.tick()
 
@@ -94,10 +96,12 @@ struct PetStateTests {
     @Test func testFirstCompletionOnNewDayCountsOneAndRestartsAlarm() {
         var now = date(20)
         let defaults = defaultsWithCompletions()
-        let state = PetState(defaults: defaults, now: { now })
+        var elapsed = 0.0
+        let state = PetState(defaults: defaults, now: { now }, uptime: { elapsed })
         state.routine = [ExerciseStep(kind: .closed, seconds: 5)]
         state.startExercise()
-        for _ in 0..<5 { state.tick() }
+        elapsed += 5
+        state.tick()
         #expect(state.mode == .awaitingConfirm)
 
         now = date(21)
@@ -133,5 +137,48 @@ struct PetStateTests {
         now += 60
         state.handleWake()
         #expect(state.nextAlarm == alarm)
+    }
+
+    @Test func delayedTicksPreserveDeadlinesAndRoutineSnapshot() {
+        var elapsed = 100.0
+        let state = PetState(defaults: MemoryDefaults(), uptime: { elapsed })
+        state.startExercise()
+        state.routine = [ExerciseStep(kind: .closed, seconds: 15)]
+        elapsed += 12.25
+        state.tick()
+        state.tick()
+        #expect(state.mode == .exercising(step: 2, remaining: 3))
+        elapsed += 27.75
+        state.tick()
+        #expect(state.mode == .awaitingConfirm)
+        state.startExercise()
+        #expect(state.mode == .exercising(step: 0, remaining: 15))
+        #expect(state.currentExercise == .closed)
+    }
+
+    @Test func sleepAndWallClockChangesDoNotAdvanceExercise() {
+        var wall = date(20)
+        var uptime = 0.0
+        let state = PetState(defaults: MemoryDefaults(), now: { wall }, uptime: { uptime })
+        state.startExercise()
+        state.handleSleep()
+        wall += 3600
+        state.tick()
+        state.handleWake()
+        uptime += 1.2
+        state.tick()
+        #expect(state.mode == .exercising(step: 0, remaining: 4))
+    }
+
+    @Test func restoredSettingsRespectLimitsAndLegacyRoutine() {
+        let defaults = MemoryDefaults()
+        defaults.set(Int.max, forKey: "intervalMinutes")
+        defaults.set(300, forKey: "snoozeMinutes")
+        defaults.set(Data(#"[{"kind":"circle","seconds":1}]"#.utf8), forKey: "routine")
+        let state = PetState(defaults: defaults)
+        #expect(state.intervalMinutes == 720)
+        #expect(state.snoozeMinutes == 60)
+        #expect(state.routine.filter(\.enabled).map(\.kind) == [.circleLeft, .circle])
+        #expect(state.routineSeconds == 10)
     }
 }
