@@ -40,8 +40,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // 개발용: 선택된 캐릭터의 장면들을 PNG로 저장하고 종료 (--render-frames <폴더>)
         if let i = CommandLine.arguments.firstIndex(of: "--render-frames"), i + 1 < CommandLine.arguments.count {
-            MainActor.assumeIsolated { FrameExporter.render(characters: characters, to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) }
-            NSApp.terminate(nil)
+            let directory = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+            Task { @MainActor in
+                await characters.waitForAssets()
+                FrameExporter.render(characters: characters, to: directory)
+                NSApp.terminate(nil)
+            }
+            return
         }
 
         // 개발용: 키보드 포커스를 가져가지 않고 설정 창만 띄운다.

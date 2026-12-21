@@ -3,6 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+DEVELOPMENT=false
+if [[ "${1:-}" == "--development" ]]; then
+    DEVELOPMENT=true
+    shift
+fi
+
 swift build -c release "$@"
 swift tools/icons/app_icon.swift
 iconutil -c icns build/EyePet.iconset -o build/EyePet.icns
@@ -30,7 +36,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
-    <key>EyePetCharactersDir</key><string>$(pwd)/Characters</string>
+    <key>EyePetDevelopment</key><$DEVELOPMENT/>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

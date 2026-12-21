@@ -2,16 +2,6 @@ import AppKit
 import Testing
 @testable import EyePet
 
-/// 실제 앱의 사용자 설정을 건드리지 않는 저장소.
-private final class MemoryDefaults: UserDefaults {
-    private var values: [String: Any] = [:]
-
-    override func set(_ value: Any?, forKey key: String) { values[key] = value }
-    override func integer(forKey key: String) -> Int { values[key] as? Int ?? 0 }
-    override func string(forKey key: String) -> String? { values[key] as? String }
-    override func data(forKey key: String) -> Data? { values[key] as? Data }
-}
-
 @MainActor
 struct PetStateTests {
     private func date(_ day: Int, hour: Int = 12) -> Date {
