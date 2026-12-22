@@ -1,13 +1,13 @@
 import SwiftUI
 
 struct SettingsView: View {
-    @ObservedObject var state: PetState
-    @ObservedObject var characters: CharacterStore
-    @AppStorage("settingsTab") private var tab = "character"  // 마지막으로 본 탭을 기억
+    let state: PetState
+    let characters: CharacterStore
+    @AppStorage("settingsTab") private var tab = "character"
 
     var body: some View {
         TabView(selection: $tab) {
-            CharacterSettings(characters: characters)
+            CharacterSettings(characters: characters, showPreview: tab == "character")
                 .tabItem { Label("캐릭터", systemImage: "face.smiling") }
                 .tag("character")
             AlarmSettings(state: state)
@@ -18,6 +18,11 @@ struct SettingsView: View {
                 .tag("routine")
         }
         .frame(width: 480, height: 760)
-        .onAppear { characters.reload() }
+    }
+}
+
+extension View {
+    func captionStyle() -> some View {
+        font(.caption).foregroundStyle(.secondary)
     }
 }

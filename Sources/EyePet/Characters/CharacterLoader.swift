@@ -1,8 +1,8 @@
 import Foundation
 
-/// 한 캐릭터의 이미지를 모두 준비한 다음 한 번에 교체한다.
 final class CharacterAssets {
     let eyes: LiveEyes?
+    let blink: Sprite?
     let frame: FrameLayers?
     let sprites: [PetPose: Sprite]
 
@@ -10,6 +10,7 @@ final class CharacterAssets {
         let idle = files[.idle].flatMap { Sprite(url: $0) }
         let face = idle?.frames.first
         eyes = LiveEyes(folder: folder, idle: face)
+        blink = eyes?.config.blink.flatMap { Sprite(url: folder.appendingPathComponent($0), over: face) }
         frame = FrameLayers(folder: folder)
         var loaded: [PetPose: Sprite] = [:]
         loaded[.idle] = idle
@@ -35,13 +36,15 @@ actor CharacterLoader {
         cache.countLimit = 3
     }
 
-    func load(folder: URL, files: [PetPose: URL], tint: String?) -> LoadedCharacter? {
+    func load(_ character: CharacterInfo, tint: String?) -> LoadedCharacter? {
         guard !Task.isCancelled else { return nil }
+        let folder = character.folder
         let assets: CharacterAssets
         if let cached = cache.object(forKey: folder as NSURL) {
             assets = cached
         } else {
-            assets = CharacterAssets(folder: folder, files: files)
+            assets = CharacterAssets(folder: folder, files: character.files)
+            guard assets.sprites[.idle] != nil else { return nil }
             cache.setObject(assets, forKey: folder as NSURL)
         }
         guard !Task.isCancelled else { return nil }

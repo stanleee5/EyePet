@@ -252,9 +252,3 @@ final class PetState: ObservableObject {
         return "\(c.year!)-\(c.month!)-\(c.day!)"
     }
 }
-
-private extension Comparable {
-    func clamped(to range: ClosedRange<Self>) -> Self {
-        min(max(self, range.lowerBound), range.upperBound)
-    }
-}

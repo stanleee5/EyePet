@@ -14,21 +14,19 @@ enum ExerciseKind: String, Codable, CaseIterable {
     }
 
     /// 시간 t(초)에서 눈이 볼 방향 (-1...1, 화면 좌표라 y는 아래가 +). 움직이는 운동이 아니면 nil.
-    /// 속도는 흔한 눈 운동 안내를 따른다: 좌우·위아래는 천천히 끝까지 가서 잠깐 멈췄다가 반대쪽으로
-    /// (이동 1.5초 + 멈춤 1초, 5초에 한 번 왕복), 굴리기는 크고 느린 원을 5초에 한 바퀴.
     func gaze(at t: Double) -> CGSize? {
         switch self {
         case .leftRight: return CGSize(width: Self.sweep(t), height: 0)
         case .upDown: return CGSize(width: 0, height: Self.sweep(t))
         case .circle, .circleLeft:
             let angle = 2 * Double.pi * t / Self.circlePeriod
-            return CGSize(width: cos(angle), height: circleDirection! * sin(angle))  // 1이면 시계 방향
+            return CGSize(width: cos(angle), height: circleDirection! * sin(angle))
         case .farAway, .closed: return nil
         }
     }
 
-    static let sweepMove = 1.5   // 한쪽 끝에서 반대쪽 끝까지
-    static let sweepHold = 1.0   // 끝에서 멈춰 있는 시간
+    static let sweepMove = 1.5
+    static let sweepHold = 1.0
     static let circlePeriod = 5.0
 
     /// -1과 1 사이를 부드럽게 오가며 양 끝에서 잠깐 멈춘다. t = 0은 가운데를 지나는 순간.
@@ -36,7 +34,7 @@ enum ExerciseKind: String, Codable, CaseIterable {
         let period = 2 * (sweepMove + sweepHold)
         var p = (t + sweepMove / 2).truncatingRemainder(dividingBy: period)
         if p < 0 { p += period }
-        func ease(_ u: Double) -> Double { -cos(Double.pi * u) }  // 0→1 동안 -1→1
+        func ease(_ u: Double) -> Double { -cos(Double.pi * u) }
         if p < sweepMove { return ease(p / sweepMove) }
         p -= sweepMove
         if p < sweepHold { return 1 }
@@ -56,7 +54,6 @@ enum ExerciseKind: String, Codable, CaseIterable {
         }
     }
 
-    /// 좁은 곳(미리보기 선택 버튼)에 쓰는 짧은 이름
     var shortTitle: String {
         switch self {
         case .leftRight: return "좌우"
@@ -93,7 +90,6 @@ struct ExerciseStep: Codable, Equatable, Identifiable {
         self.enabled = enabled
     }
 
-    // enabled가 없던 이전 버전 설정도 읽을 수 있도록
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()

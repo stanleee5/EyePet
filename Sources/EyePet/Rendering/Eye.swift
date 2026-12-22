@@ -1,71 +1,44 @@
 import SwiftUI
 
-struct Eye: View {
-    let look: CGSize
-    let closed: Bool
-    let happy: Bool
-    let pupilScale: CGFloat
-    /// 사용자가 고른 눈 색("#RRGGBB") 또는 특이한 눈
-    var style: String? = nil
-
-    var body: some View {
-        ZStack {
-            if happy {
-                ArcLine(bulgeUp: true)
-                    .stroke(Palette.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .frame(width: 16, height: 7)
-            } else if closed {
-                ArcLine(bulgeUp: false)
-                    .stroke(Palette.ink, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .frame(width: 16, height: 6)
-            } else {
-                Ellipse().fill(Color.white).frame(width: 22, height: 24)
-                Group {
-                    if let special = style.flatMap(SpecialEye.init) {
-                        SpecialPupil(style: special, radius: 7 * pupilScale)
-                    } else {
-                        Circle()
-                            .fill(style.map { Color(hex: $0) } ?? Palette.ink)
-                            .frame(width: 11 * pupilScale, height: 11 * pupilScale)
-                            .overlay(Circle().fill(Color.white).frame(width: 3.5, height: 3.5).offset(x: 2, y: -2))
-                    }
-                }
-                .offset(x: look.width * 5, y: look.height * 6)
-            }
-        }
-        .frame(width: 22, height: 24)
-    }
-}
-
 /// 무지개·별·하트 같은 특이한 눈. radius는 홍채(없으면 눈동자) 반지름.
 struct SpecialPupil: View {
     let style: SpecialEye
     let radius: CGFloat
+
+    static let rainbowGradient = Gradient(colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .red])
+    static let starFill = Color(hex: "#FFD54F")
+    static let starStroke = Color(hex: "#F57F17")
+    static let heartGradient = Gradient(colors: [Color(hex: "#FF6FA8"), Color(hex: "#D81B60")])
+    static let catGradient = Gradient(colors: [Color(hex: "#F7E35A"), Color(hex: "#9CCC3C"), Color(hex: "#4E7A1E")])
+    static let galaxyGradient = Gradient(colors: [Color(hex: "#E040FB"), Color(hex: "#5E35B1"), Color(hex: "#0D0B3E")])
+    static let shineWhite = Color.white.opacity(0.9)
+
+    static let sparkles: [(x: CGFloat, y: CGFloat, z: CGFloat)] = [
+        (-0.35, -0.4, 0.3), (0.4, -0.2, 0.14), (0.15, 0.45, 0.18), (-0.5, 0.25, 0.1), (0.5, 0.35, 0.08), (-0.05, -0.05, 0.08),
+    ]
 
     var body: some View {
         let r = radius
         ZStack {
             switch style {
             case .rainbow:
-                Circle().fill(AngularGradient(colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .red], center: .center))
+                Circle().fill(AngularGradient(gradient: Self.rainbowGradient, center: .center))
                 Circle().fill(Color.black).frame(width: r * 0.8, height: r * 0.8)
                 shine(r)
             case .star:
-                StarShape().fill(Color(hex: "#FFD54F")).overlay(StarShape().stroke(Color(hex: "#F57F17"), lineWidth: max(1, r * 0.1)))
+                StarShape().fill(Self.starFill).overlay(StarShape().stroke(Self.starStroke, lineWidth: max(1, r * 0.1)))
                     .frame(width: r * 2.2, height: r * 2.2)
-                Circle().fill(Color.white.opacity(0.9)).frame(width: r * 0.4, height: r * 0.4).offset(x: -r * 0.2, y: -r * 0.15)
+                Circle().fill(Self.shineWhite).frame(width: r * 0.4, height: r * 0.4).offset(x: -r * 0.2, y: -r * 0.15)
             case .heart:
-                HeartShape().fill(LinearGradient(colors: [Color(hex: "#FF6FA8"), Color(hex: "#D81B60")], startPoint: .top, endPoint: .bottom))
+                HeartShape().fill(LinearGradient(gradient: Self.heartGradient, startPoint: .top, endPoint: .bottom))
                     .frame(width: r * 2.1, height: r * 2)
-                Circle().fill(Color.white.opacity(0.9)).frame(width: r * 0.45, height: r * 0.45).offset(x: -r * 0.4, y: -r * 0.4)
+                Circle().fill(Self.shineWhite).frame(width: r * 0.45, height: r * 0.45).offset(x: -r * 0.4, y: -r * 0.4)
             case .cat:
-                Circle().fill(RadialGradient(colors: [Color(hex: "#F7E35A"), Color(hex: "#9CCC3C"), Color(hex: "#4E7A1E")],
-                                             center: .center, startRadius: 0, endRadius: r))
+                Circle().fill(RadialGradient(gradient: Self.catGradient, center: .center, startRadius: 0, endRadius: r))
                 Capsule().fill(Color.black).frame(width: r * 0.28, height: r * 1.7)
                 shine(r)
             case .galaxy:
-                Circle().fill(RadialGradient(colors: [Color(hex: "#E040FB"), Color(hex: "#5E35B1"), Color(hex: "#0D0B3E")],
-                                             center: UnitPoint(x: 0.4, y: 0.4), startRadius: 0, endRadius: r * 1.1))
+                Circle().fill(RadialGradient(gradient: Self.galaxyGradient, center: UnitPoint(x: 0.4, y: 0.4), startRadius: 0, endRadius: r * 1.1))
                 ForEach(Self.sparkles.indices, id: \.self) { i in
                     let s = Self.sparkles[i]
                     Circle().fill(Color.white).frame(width: r * s.z, height: r * s.z).offset(x: r * s.x, y: r * s.y)
@@ -74,10 +47,6 @@ struct SpecialPupil: View {
         }
         .frame(width: r * 2, height: r * 2)
     }
-
-    private static let sparkles: [(x: CGFloat, y: CGFloat, z: CGFloat)] = [
-        (-0.35, -0.4, 0.3), (0.4, -0.2, 0.14), (0.15, 0.45, 0.18), (-0.5, 0.25, 0.1), (0.5, 0.35, 0.08), (-0.05, -0.05, 0.08),
-    ]
 
     private func shine(_ r: CGFloat) -> some View {
         Circle().fill(Color.white).frame(width: r * 0.5, height: r * 0.5).offset(x: -r * 0.38, y: -r * 0.38)

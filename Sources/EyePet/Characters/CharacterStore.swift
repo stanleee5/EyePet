@@ -1,6 +1,5 @@
 import AppKit
 
-/// 캐릭터 선택, 표시 설정과 자동 셔플을 관리한다.
 final class CharacterStore: ObservableObject {
     static let defaultID = ""
     static let scaleRange = 0.25...4.0
@@ -26,27 +25,29 @@ final class CharacterStore: ObservableObject {
     var root: URL { library.root }
     @Published private(set) var characters: [CharacterInfo] = []
     @Published private var loaded: LoadedCharacter?
+    private var preview: Sprite?
     @Published var selectedID: String {
         didSet {
-            guard selectedID != oldValue else { return }
+            if selectedID == oldValue, loaded != nil { return }
             defaults.set(selectedID, forKey: Keys.selected)
-            loadSprites()
+            loadSprites(showPreview: true)
         }
     }
     @Published var scale: Double {
         didSet {
-            let clamped = min(max(scale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound)
+            let clamped = scale.clamped(to: Self.scaleRange)
             guard clamped == scale else { scale = clamped; return }
             defaults.set(scale, forKey: Keys.scale)
         }
     }
+
+    var scalePercent: String { "\(Int((scale * 100).rounded()))%" }
 
     /// 캐릭터 id → 사용자가 고른 눈 색. 없으면 캐릭터 원래 색.
     @Published private(set) var eyeColors: [String: String] {
         didSet { defaults.set(eyeColors, forKey: Keys.eyeColors) }
     }
 
-    /// 지금 캐릭터의 눈 색. nil로 두면 원래 색으로 돌아간다.
     var eyeColor: String? {
         get { eyeColors[selectedID] }
         set {
@@ -58,13 +59,13 @@ final class CharacterStore: ObservableObject {
     @Published var shuffleMode: ShuffleMode {
         didSet {
             defaults.set(shuffleMode.rawValue, forKey: Keys.shuffleMode)
-            scheduleShuffle()
+            scheduleShuffle(character: true)
         }
     }
     @Published var eyeShuffleMode: EyeShuffleMode {
         didSet {
             defaults.set(eyeShuffleMode.rawValue, forKey: Keys.eyeShuffleMode)
-            scheduleEyeShuffle()
+            scheduleShuffle(eyes: true)
         }
     }
     /// 셔플에서 뺀 캐릭터·눈. 뺀 것을 저장하므로 새로 추가한 캐릭터는 자동으로 셔플에 들어간다.
@@ -74,7 +75,6 @@ final class CharacterStore: ObservableObject {
     @Published var excludedEyes: Set<String> {
         didSet { defaults.set(Array(excludedEyes), forKey: Keys.shuffleExcludedEyes) }
     }
-    /// 알람·운동 중에는 캐릭터를 바꾸지 않도록 (AppDelegate가 설정)
     var isBusy: () -> Bool = { false }
     private var nextShuffle: Date?
     private var nextEyeShuffle: Date?
@@ -91,15 +91,14 @@ final class CharacterStore: ObservableObject {
         excludedCharacters = Set(defaults.stringArray(forKey: Keys.shuffleExcludedCharacters) ?? [])
         excludedEyes = Set(defaults.stringArray(forKey: Keys.shuffleExcludedEyes) ?? [])
         let savedScale = defaults.double(forKey: Keys.scale)
-        scale = savedScale > 0 ? min(max(savedScale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound) : Self.defaultScale
+        scale = savedScale > 0 ? savedScale.clamped(to: Self.scaleRange) : Self.defaultScale
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         } catch {
             NSLog("캐릭터 폴더 생성 실패: %@", error.localizedDescription)
         }
         reload()
-        scheduleShuffle()
-        scheduleEyeShuffle()
+        scheduleShuffle(character: true, eyes: true)
     }
 
     deinit {
@@ -107,50 +106,59 @@ final class CharacterStore: ObservableObject {
         shuffleTimer?.invalidate()
     }
 
-    // MARK: - 셔플
-
-    /// 셔플에 넣은 캐릭터(기본 포함) 중 지금과 다른 것을 무작위로 고른다.
     func shuffle() {
-        let candidates = ([Self.defaultID] + characters.map(\.id)).filter { $0 != selectedID && !excludedCharacters.contains($0) }
-        if let pick = candidates.randomElement() { selectedID = pick }
-        scheduleShuffle()
+        pickCharacter()
+        scheduleShuffle(character: true)
+    }
+
+    func shuffleEyes() {
+        pickEyes()
+        scheduleShuffle(eyes: true)
     }
 
     func exerciseCompleted() {
         if shuffleMode == .afterExercise { shuffle() }
     }
 
-    private func scheduleShuffle() {
-        nextShuffle = shuffleMode.rawValue > 0 ? Date().addingTimeInterval(TimeInterval(shuffleMode.rawValue * 60)) : nil
-        updateTimer()
+    private func pickCharacter() {
+        let candidates = ([Self.defaultID] + characters.map(\.id)).filter { $0 != selectedID && !excludedCharacters.contains($0) }
+        if let pick = candidates.randomElement() { selectedID = pick }
     }
 
-    /// 셔플에 넣은 눈 중 지금과 다른 것을 무작위로 골라 지금 캐릭터에 입힌다.
-    func shuffleEyes() {
+    private func pickEyes() {
         let candidates = Self.eyeOptions.filter { $0 != (eyeColor ?? "") && !excludedEyes.contains($0) }
         if let pick = candidates.randomElement() { eyeColor = pick.isEmpty ? nil : pick }
-        scheduleEyeShuffle()
     }
 
-    private func scheduleEyeShuffle() {
-        nextEyeShuffle = eyeShuffleMode == .off ? nil : Date().addingTimeInterval(TimeInterval(eyeShuffleMode.rawValue * 60))
+    private func scheduleShuffle(character: Bool = false, eyes: Bool = false) {
+        let now = Date()
+        func deadline(_ minutes: Int) -> Date? {
+            minutes > 0 ? now.addingTimeInterval(TimeInterval(minutes * 60)) : nil
+        }
+        if character { nextShuffle = deadline(shuffleMode.rawValue) }
+        if eyes { nextEyeShuffle = deadline(eyeShuffleMode.rawValue) }
         updateTimer()
     }
 
-    /// 시간이 됐어도 알람·운동 중이면 다음 확인 때까지 미룬다.
     private func shuffleIfDue() {
-        defer { updateTimer() }
-        guard !isBusy() else { return }
-        if let nextShuffle, Date() >= nextShuffle { shuffle() }
-        if let nextEyeShuffle, Date() >= nextEyeShuffle { shuffleEyes() }
+        shuffleTimer = nil
+        guard !isBusy() else { updateTimer(); return }
+        let now = Date()
+        let character = nextShuffle.map { $0 <= now } ?? false
+        let eyes = nextEyeShuffle.map { $0 <= now } ?? false
+        if character { pickCharacter() }
+        if eyes { pickEyes() }
+        scheduleShuffle(character: character, eyes: eyes)
     }
 
     /// 가장 이른 셔플 시각에만 깨운다. 운동 중이면 5초 뒤에 다시 확인한다.
     private func updateTimer() {
+        let next = [nextShuffle, nextEyeShuffle].compactMap { $0 }.min()
+        let fire = next.map { $0 <= Date() && isBusy() ? Date().addingTimeInterval(5) : $0 }
+        if let timer = shuffleTimer, timer.isValid, timer.fireDate == fire { return }
         shuffleTimer?.invalidate()
         shuffleTimer = nil
-        guard let next = [nextShuffle, nextEyeShuffle].compactMap({ $0 }).min() else { return }
-        let fire = next <= Date() && isBusy() ? Date().addingTimeInterval(5) : next
+        guard let fire else { return }
         let timer = Timer(fire: fire, interval: 0, repeats: false) { [weak self] _ in
             self?.shuffleIfDue()
         }
@@ -164,41 +172,63 @@ final class CharacterStore: ObservableObject {
 
     /// 상태별로 펫을 어떻게 그릴지. 눈 설정(eyes.json)이 있으면 평소·알람·운동 중에는 눈동자를 직접 그린다.
     func appearance(for pose: PetPose) -> PetAppearance {
-        guard let loaded else { return PetAppearance(eyeColor: eyeColor) }
+        guard let loaded else {
+            return PetAppearance(sprite: preview, eyeColor: eyeColor)
+        }
         let assets = loaded.assets
         let eyeColor = loaded.tint
         guard let sprite = assets.sprites[pose] ?? assets.sprites[.idle] else {
             return PetAppearance(eyeColor: eyeColor)
         }
-        if let liveEyes = loaded.eyes, [.idle, .alert, .exercise].contains(pose) {
-            return PetAppearance(sprite: sprite, liveEyes: liveEyes, blink: pose == .idle ? assets.sprites[.closed] : nil,
-                                 frame: assets.frame, eyeColor: eyeColor)
-        }
-        return PetAppearance(sprite: sprite, frame: assets.frame, eyeColor: eyeColor)
+        let eyes = [.idle, .alert, .exercise].contains(pose) ? loaded.eyes : nil
+        let blink = pose == .idle && eyes != nil ? (assets.blink ?? assets.sprites[.closed]) : nil
+        return PetAppearance(motion: loaded.eyes?.config.motion ?? CharacterMotion(), sprite: sprite,
+                             liveEyes: eyes, blink: blink, frame: assets.frame, eyeColor: eyeColor)
     }
 
     func reload() {
         loader = CharacterLoader()
         characters = library.characters()
-        if selected == nil && selectedID != Self.defaultID {
-            selectedID = Self.defaultID
+        var selection = selectedID
+        let ids = Set(characters.map(\.id))
+        for (old, new) in [("슬라임", "slime"), ("파란달팽이", "blue-snail")]
+            where !ids.contains(old) && ids.contains(new) {
+            if let color = eyeColors[old] {
+                eyeColors[old] = nil
+                if eyeColors[new] == nil { eyeColors[new] = color }
+            }
+            if excludedCharacters.contains(old) {
+                excludedCharacters.remove(old)
+                excludedCharacters.insert(new)
+            }
+            if selection == old { selection = new }
+        }
+        if !ids.contains(selection) { selection = Self.defaultID }
+        if selection != selectedID {
+            selectedID = selection
         } else {
-            loadSprites()
+            loadSprites(showPreview: true)
         }
     }
 
-    private func loadSprites() {
+    private func loadSprites(showPreview: Bool = false) {
         loading?.cancel()
         guard let character = selected else {
+            preview = nil
             loaded = nil
             return
         }
+        if showPreview {
+            preview = character.thumbnail.previewURL
+                .flatMap { Sprite.downsampled($0, maxPixels: 224) }
+                .map(Sprite.init(frame:))
+            if preview != nil { loaded = nil }
+        }
         let tint = eyeColor
-        let folder = character.folder
-        let files = character.files
         loading = Task { @MainActor [weak self, loader] in
-            guard let result = await loader.load(folder: folder, files: files, tint: tint),
-                  !Task.isCancelled else { return }
+            let result = await loader.load(character, tint: tint)
+            guard !Task.isCancelled else { return }
+            self?.preview = nil
             self?.loaded = result
         }
     }

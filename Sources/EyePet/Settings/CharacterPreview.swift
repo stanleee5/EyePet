@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 선택한 캐릭터가 상태별로 어떻게 보이는지 실제 움직임 그대로 보여준다.
 struct CharacterPreview: View {
     @ObservedObject var characters: CharacterStore
     @State private var expanded: PetPose?
@@ -51,14 +50,13 @@ struct CharacterPreview: View {
                     }
                 }
             }
-            Text("클릭하면 지금 크기(\(Int((characters.scale * 100).rounded()))%)로 크게 볼 수 있어요")
+            Text("클릭하면 지금 크기(\(characters.scalePercent))로 크게 볼 수 있어요")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 6)
     }
 
-    /// 어떤 파일이 쓰이는지. 파일이 없으면 idle로 대체된다고 표시.
     private func fileLabel(_ pose: PetPose) -> String {
         guard let character = characters.selected else { return " " }
         if let url = character.files[pose] { return url.lastPathComponent }
@@ -66,7 +64,6 @@ struct CharacterPreview: View {
     }
 }
 
-/// 실제 펫 크기로 보는 미리보기. 안에서 상태와 운동 동작을 바꿔 볼 수 있다.
 private struct LargePreview: View {
     @ObservedObject var characters: CharacterStore
     @State var pose: PetPose
@@ -102,12 +99,32 @@ private struct LargePreview: View {
             .padding(.horizontal, 30 * characters.scale)
             .padding(.bottom, 8)
 
-            Text("실제 크기 \(Int((characters.scale * 100).rounded()))%")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text("실제 크기 \(characters.scalePercent)")
+                .captionStyle()
         }
         .padding(16)
         .frame(minWidth: 380)
+    }
+}
+
+struct ThumbnailView: View {
+    let thumbnail: CharacterThumbnail
+    @State private var image: CGImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: ObjectIdentifier(thumbnail)) {
+            let result = await thumbnail.image()
+            guard !Task.isCancelled else { return }
+            image = result
+        }
     }
 }
 

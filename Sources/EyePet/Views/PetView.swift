@@ -4,25 +4,46 @@ struct PetView: View {
     @ObservedObject var state: PetState
     @ObservedObject var characters: CharacterStore
     @ObservedObject var placement: PetPlacement
-    /// 펫을 드래그하는 중이면 false, 끝나면 true
-    var onDrag: (Bool) -> Void
+    var onDrag: (_ ended: Bool) -> Void
     var onOpenSettings: () -> Void
     var onHide: () -> Void
     var onQuit: () -> Void
 
     @State private var hovering = false
+    @State private var cursorGaze = CursorGaze()
 
     var body: some View {
+        if placement.isVisible {
+            content
+        }
+    }
+
+    private var content: some View {
         let below = placement.bubbleBelow
-        VStack(spacing: 2) {
+        let pose = PetPose.pose(for: state.mode, exercise: state.currentExercise)
+        let appearance = characters.appearance(for: pose)
+        return VStack(spacing: 2) {
             if !below { bubble }
             PetCharacter(
                 mode: state.mode,
                 exercise: state.currentExercise,
-                appearance: characters.appearance(for: PetPose.pose(for: state.mode, exercise: state.currentExercise)),
-                scale: characters.scale
+                appearance: appearance,
+                scale: characters.scale, cursorGaze: appearance.motion.cursorCenterY == nil ? nil : cursorGaze
             )
-                .onHover { hovering = $0 }
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let point):
+                        if !hovering { hovering = true }
+                        guard let centerY = appearance.motion.cursorCenterY else { return }
+                        let x = (point.x / characters.scale - 45) / 40
+                        let y = (point.y / characters.scale - centerY) / 36
+                        let length = max(1, hypot(x, y))
+                        cursorGaze.value = CGSize(width: x / length, height: y / length)
+                    case .ended:
+                        hovering = false
+                        cursorGaze.value = nil
+                    }
+                }
                 .gesture(
                     DragGesture(minimumDistance: 2)
                         .onChanged { _ in onDrag(false) }
@@ -40,7 +61,6 @@ struct PetView: View {
                 .offset(x: placement.petOffsetX)
             if below { bubble }
         }
-        // 창 크기와 상관없이 펫을 창 끝(말풍선 반대쪽)에 붙인다
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: below ? .top : .bottom)
         .animation(.spring(response: 0.35, dampingFraction: 0.75), value: state.mode)
         .animation(.easeOut(duration: 0.15), value: hovering)
@@ -59,7 +79,6 @@ struct PetView: View {
         case .idle:
             Text("다음 눈 운동까지 \(formatCountdown(state.secondsUntilAlarm))")
                 .font(.system(size: 12, weight: .medium))
-                .monospacedDigit()
 
         case .alerting:
             VStack(spacing: 8) {
@@ -84,7 +103,7 @@ struct PetView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 if characters.selected != nil {
-                    ExerciseGuide(kind: step.kind)  // 이미지 캐릭터는 눈으로 시범을 못 보이니 대신 표시
+                    ExerciseGuide(kind: step.kind)
                 }
                 Text("\(remaining)")
                     .font(.system(size: 28, weight: .heavy, design: .rounded))

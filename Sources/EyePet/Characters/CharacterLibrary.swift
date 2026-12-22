@@ -67,21 +67,10 @@ struct CharacterLibrary {
             if overlay && (pose == .idle || poses[pose] != nil) { continue }
             poses[pose] = file
         }
-        guard let idle = poses[.idle], let thumbnail = Self.thumbnail(folder: folder, idle: idle) else { return nil }
-        return CharacterInfo(id: folder.lastPathComponent, group: group, folder: folder, files: poses,
-                             thumbnail: thumbnail)
-    }
-
-    /// 액자가 있으면 배경 + 캐릭터 + 틀을 합쳐서 썸네일로
-    private static func thumbnail(folder: URL, idle: URL) -> NSImage? {
-        guard let person = NSImage(contentsOf: idle) else { return nil }
-        guard let back = NSImage(contentsOf: folder.appendingPathComponent("frame_back.png")),
-              let front = NSImage(contentsOf: folder.appendingPathComponent("frame_front.png")) else { return person }
-        return NSImage(size: back.size, flipped: false) { rect in
-            back.draw(in: rect)
-            person.draw(in: rect)
-            front.draw(in: rect)
-            return true
-        }
+        guard let idle = poses[.idle], Sprite.isReadable(idle) else { return nil }
+        let preview = files.first { $0.lastPathComponent == "preview.png" }
+        let id = folder.lastPathComponent
+        return CharacterInfo(id: id, group: group, folder: folder, files: poses,
+                             thumbnail: CharacterThumbnail(folder: folder, idle: idle, previewURL: preview))
     }
 }

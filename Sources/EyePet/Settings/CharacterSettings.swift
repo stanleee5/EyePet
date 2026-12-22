@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CharacterSettings: View {
     @ObservedObject var characters: CharacterStore
+    let showPreview: Bool
 
     var body: some View {
         Form {
@@ -10,17 +11,13 @@ struct CharacterSettings: View {
                     CharacterTile(name: "기본", isSelected: characters.selectedID == CharacterStore.defaultID) {
                         characters.selectedID = CharacterStore.defaultID
                     } preview: {
-                        PetCharacter(mode: .idle, exercise: nil, scale: 0.5)
+                        PetCharacter(mode: .idle, exercise: nil, scale: 0.5, fixedTime: 1)
                     }
                     ForEach(characters.characters) { character in
                         CharacterTile(name: character.id, isSelected: characters.selectedID == character.id) {
                             characters.selectedID = character.id
                         } preview: {
-                            if let thumbnail = character.thumbnail {
-                                Image(nsImage: thumbnail)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fit)
-                            }
+                            ThumbnailView(thumbnail: character.thumbnail)
                         }
                     }
                 }
@@ -30,7 +27,7 @@ struct CharacterSettings: View {
                     Text("크기")
                     // 로그 스케일: 25%(1/4)~400%(4배)에서 100%가 가운데에 오도록
                     Slider(value: logScale, in: log2(CharacterStore.scaleRange.lowerBound)...log2(CharacterStore.scaleRange.upperBound))
-                    Text("\(Int((characters.scale * 100).rounded()))%")
+                    Text(characters.scalePercent)
                         .monospacedDigit()
                         .frame(width: 44, alignment: .trailing)
                     Button("기본값") { characters.scale = CharacterStore.defaultScale }
@@ -57,19 +54,17 @@ struct CharacterSettings: View {
                 }
                 ShufflePool(characters: characters)
                 Text("고른 캐릭터·눈 중에서 지금과 다른 것으로 무작위로 바뀌어요. 알람·운동 중에는 끝날 때까지 기다려요.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .captionStyle()
             }
 
             Section("미리보기 · \(characters.selected?.id ?? "기본")") {
-                CharacterPreview(characters: characters)
+                if showPreview { CharacterPreview(characters: characters) }
             }
 
             Section {
                 HStack {
                     Text(characters.root.path)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .captionStyle()
                         .lineLimit(1)
                         .truncationMode(.head)
                         .textSelection(.enabled)
@@ -77,8 +72,7 @@ struct CharacterSettings: View {
                     Button("새로고침") { characters.reload() }
                 }
                 Text("이 폴더에 캐릭터마다 폴더를 만들고 idle(필수), alert, exercise, closed, done 이미지를 넣은 뒤 새로고침하세요. PNG·GIF를 지원해요.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .captionStyle()
             }
         }
         .formStyle(.grouped)
@@ -87,24 +81,19 @@ struct CharacterSettings: View {
     private var logScale: Binding<Double> {
         Binding(
             get: { log2(characters.scale) },
-            set: { characters.scale = (pow(2, $0) * 100).rounded() / 100 }  // 1% 단위
+            set: { characters.scale = (pow(2, $0) * 100).rounded() / 100 }
         )
     }
 }
 
-/// 캐릭터마다 눈 색을 따로 기억한다. '원래 색'이면 캐릭터 그림의 색 그대로.
 private struct EyeColorPicker: View {
     @ObservedObject var characters: CharacterStore
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 26), spacing: 6)], spacing: 6) {
-            ForEach(CharacterStore.eyeOptions, id: \.self) { option in
-                Button { characters.eyeColor = option.isEmpty ? nil : option } label: {
-                    EyeSwatch(option: option, isSelected: (characters.eyeColor ?? "") == option)
-                }
-                .buttonStyle(.plain)
-                .help(EyeSwatch.title(option))
-            }
+        EyeGrid { option in
+            characters.eyeColor = option.isEmpty ? nil : option
+        } swatch: { option in
+            EyeSwatch(option: option, isSelected: (characters.eyeColor ?? "") == option)
         }
         HStack {
             Text("직접 고르기")
@@ -113,8 +102,7 @@ private struct EyeColorPicker: View {
                 .labelsHidden()
         }
         Text("지금: \(EyeSwatch.title(characters.eyeColor ?? "")) · 고른 눈은 캐릭터마다 따로 저장돼요.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .captionStyle()
     }
 
     private var custom: Binding<Color> {
@@ -156,7 +144,21 @@ private struct EyeSwatch: View {
     }
 }
 
-/// 셔플할 캐릭터·눈 고르기. 빼둔 것을 저장한다.
+private struct EyeGrid<Swatch: View>: View {
+    let action: (String) -> Void
+    @ViewBuilder let swatch: (String) -> Swatch
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 26), spacing: 6)], spacing: 6) {
+            ForEach(CharacterStore.eyeOptions, id: \.self) { option in
+                Button { action(option) } label: { swatch(option) }
+                    .buttonStyle(.plain)
+                    .help(EyeSwatch.title(option))
+            }
+        }
+    }
+}
+
 private struct ShufflePool: View {
     @ObservedObject var characters: CharacterStore
 
@@ -174,20 +176,15 @@ private struct ShufflePool: View {
             allNone(\.excludedCharacters, all: characterIDs)
         }
         DisclosureGroup("셔플할 눈 (\(CharacterStore.eyeOptions.filter { !characters.excludedEyes.contains($0) }.count)/\(CharacterStore.eyeOptions.count))") {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 26), spacing: 6)], spacing: 6) {
-                ForEach(CharacterStore.eyeOptions, id: \.self) { option in
-                    let on = included(option, in: \.excludedEyes)
-                    Button { on.wrappedValue.toggle() } label: {
-                        EyeSwatch(option: option, isSelected: on.wrappedValue, dimmed: !on.wrappedValue)
-                    }
-                    .buttonStyle(.plain)
-                    .help(EyeSwatch.title(option))
-                }
+            EyeGrid { option in
+                included(option, in: \.excludedEyes).wrappedValue.toggle()
+            } swatch: { option in
+                let on = !characters.excludedEyes.contains(option)
+                EyeSwatch(option: option, isSelected: on, dimmed: !on)
             }
             allNone(\.excludedEyes, all: CharacterStore.eyeOptions)
             Text("흐린 칸은 셔플에서 빠져요. 눌러서 넣고 뺄 수 있어요.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .captionStyle()
         }
     }
 

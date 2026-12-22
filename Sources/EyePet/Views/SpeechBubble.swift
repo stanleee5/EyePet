@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct SpeechBubble<Content: View>: View {
-    /// true면 꼬리가 위로 (말풍선이 펫 아래에 있을 때)
     var tailUp = false
     var tailOffset: CGFloat = 0
     @ViewBuilder var content: Content
@@ -17,7 +16,7 @@ struct SpeechBubble<Content: View>: View {
             .background(
                 BubbleShape(tailOffset: tailOffset)
                     .fill(Color.white)
-                    .scaleEffect(x: 1, y: tailUp ? -1 : 1)  // 꼬리를 위로 뒤집기
+                    .scaleEffect(x: 1, y: tailUp ? -1 : 1)
                     .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
             )
             .padding(.horizontal, 8)

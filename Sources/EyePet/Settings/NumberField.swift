@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 숫자 입력칸 + 위아래 버튼
 struct NumberField: View {
     @Binding var value: Int
     let range: ClosedRange<Int>

@@ -1,6 +1,5 @@
 import Foundation
 
-/// 남은 시간 표시: 1시간 이상이면 h:mm:ss, 아니면 m:ss
 func formatCountdown(_ seconds: Int) -> String {
     if seconds >= 3600 {
         return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
@@ -20,4 +19,10 @@ func formatSeconds(_ seconds: Int) -> String {
     let m = seconds / 60, s = seconds % 60
     if m == 0 { return "\(s)초" }
     return s == 0 ? "\(m)분" : "\(m)분 \(s)초"
+}
+
+extension Comparable {
+    func clamped(to range: ClosedRange<Self>) -> Self {
+        min(max(self, range.lowerBound), range.upperBound)
+    }
 }

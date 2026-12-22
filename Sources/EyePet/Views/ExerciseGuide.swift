@@ -6,7 +6,7 @@ struct ExerciseGuide: View {
     var body: some View {
         switch kind {
         case .leftRight, .upDown, .circleLeft, .circle:
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            TimelineView(.periodic(from: PetCharacter.clockOrigin, by: PetCharacter.refreshInterval)) { context in
                 let t = context.date.timeIntervalSinceReferenceDate
                 ZStack {
                     track

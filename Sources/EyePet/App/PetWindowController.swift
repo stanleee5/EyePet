@@ -8,13 +8,12 @@ final class PetPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
-/// 투명 배경에서 첫 클릭부터 버튼이 눌리도록 하는 호스팅 뷰.
 final class PetHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// 말풍선을 펫 위에 그릴지 아래에 그릴지 (화면 위쪽 끝에서는 아래로).
 final class PetPlacement: ObservableObject {
+    @Published var isVisible = true
     @Published var bubbleBelow = false
     @Published var petOffsetX: CGFloat = 0
 }
@@ -52,6 +51,14 @@ final class PetWindowController {
 
         anchor = Self.loadAnchor(panel: panel)
 
+        NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification, object: panel)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let visible = self.panel.occlusionState.contains(.visible)
+                if self.placement.isVisible != visible { self.placement.isVisible = visible }
+            }
+            .store(in: &cancellables)
+
         characters.$scale
             .dropFirst()
             .sink { [weak self] _ in DispatchQueue.main.async { self?.layout() } }  // 새 값이 반영된 뒤에 계산
@@ -59,7 +66,7 @@ final class PetWindowController {
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.layout()  // 모니터 연결/해제 시 화면 안으로 다시 맞춤
+            self?.layout()
         }
     }
 
@@ -71,8 +78,6 @@ final class PetWindowController {
         layout()
     }
 
-    // MARK: - 드래그
-
     func dragChanged() {
         let mouse = NSEvent.mouseLocation
         if dragStart == nil { dragStart = (mouse, anchor) }
@@ -83,11 +88,8 @@ final class PetWindowController {
 
     func dragEnded() {
         dragStart = nil
-        UserDefaults.standard.set(Double(anchor.x), forKey: Keys.anchorX)
-        UserDefaults.standard.set(Double(anchor.y), forKey: Keys.anchorY)
+        Self.saveAnchor(anchor)
     }
-
-    // MARK: - 배치
 
     func layout() {
         let result = PetLayout.placement(
@@ -106,6 +108,11 @@ final class PetWindowController {
             ?? NSScreen.main
     }
 
+    private static func saveAnchor(_ point: NSPoint) {
+        UserDefaults.standard.set(Double(point.x), forKey: Keys.anchorX)
+        UserDefaults.standard.set(Double(point.y), forKey: Keys.anchorY)
+    }
+
     private static func loadAnchor(panel: NSPanel) -> NSPoint {
         let defaults = UserDefaults.standard
         if defaults.object(forKey: Keys.anchorX) != nil {
@@ -115,8 +122,7 @@ final class PetWindowController {
         if panel.setFrameUsingName(Keys.legacyFrame) {
             NSWindow.removeFrame(usingName: Keys.legacyFrame)
             let point = NSPoint(x: panel.frame.midX, y: panel.frame.minY)
-            defaults.set(Double(point.x), forKey: Keys.anchorX)
-            defaults.set(Double(point.y), forKey: Keys.anchorY)
+            saveAnchor(point)
             return point
         }
         let visible = NSScreen.main?.visibleFrame ?? .zero

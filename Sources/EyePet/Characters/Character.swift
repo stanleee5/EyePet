@@ -1,6 +1,5 @@
 import AppKit
 
-/// 캐릭터 폴더 안의 이미지 파일 이름(확장자 제외)과 펫 상태의 대응.
 enum PetPose: String, CaseIterable {
     case idle, alert, exercise, closed, done
 
@@ -15,21 +14,50 @@ enum PetPose: String, CaseIterable {
 }
 
 struct CharacterInfo: Identifiable {
-    let id: String  // 폴더 이름
+    let id: String
     let group: String?
     let folder: URL
     let files: [PetPose: URL]
-    let thumbnail: NSImage?
+    let thumbnail: CharacterThumbnail
+}
+
+struct CharacterMotion: Decodable, Equatable {
+    var cursorCenterY: CGFloat?
+    var stretch: Bool?
+    var steadyDuringExercise: Bool?
+    var restTransition: Bool?
 }
 
 /// 기본 캐릭터면 sprite가 nil.
 struct PetAppearance {
-    var sprite: Sprite?
-    var liveEyes: LiveEyes?
+    let motion: CharacterMotion
+    let sprite: Sprite?
+    let liveEyes: LiveEyes?
     /// 평소에 가끔 눈 깜빡일 때 보여줄 이미지 (closed)
-    var blink: Sprite?
+    let blink: Sprite?
     /// 고정된 액자(창문 등). 있으면 캐릭터는 이 안에서만 움직인다.
-    var frame: FrameLayers?
+    let frame: FrameLayers?
     /// 사용자가 고른 눈 색 ("#RRGGBB"). nil이면 캐릭터 원래 색.
-    var eyeColor: String?
+    let eyeColor: String?
+    let specialEye: SpecialEye?
+    let resolvedEyeColor: CGColor?
+    let shadowOffsetX: CGFloat
+
+    init(motion: CharacterMotion = CharacterMotion(), sprite: Sprite? = nil, liveEyes: LiveEyes? = nil,
+         blink: Sprite? = nil, frame: FrameLayers? = nil, eyeColor: String? = nil) {
+        self.motion = motion
+        self.sprite = sprite
+        self.liveEyes = liveEyes
+        self.blink = blink
+        self.frame = frame
+        self.eyeColor = eyeColor
+        let special = eyeColor.flatMap(SpecialEye.init)
+        self.specialEye = special
+        self.resolvedEyeColor = special == nil ? eyeColor.map { CGColor.hex($0) } : nil
+        if frame == nil, let sprite {
+            self.shadowOffsetX = (sprite.footCenter - 0.5) * min(112, 98 * sprite.aspect)
+        } else {
+            self.shadowOffsetX = 0
+        }
+    }
 }
