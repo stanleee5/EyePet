@@ -1,0 +1,29 @@
+{
+  "base" : "eyes_base.overlay.png",
+  "eyes" : [
+    {
+      "image" : "pupil_0.png",
+      "rangeX" : 9,
+      "rangeY" : 9,
+      "x" : 124.5,
+      "y" : 299
+    },
+    {
+      "image" : "pupil_1.png",
+      "rangeX" : 9,
+      "rangeY" : 9,
+      "x" : 354.5,
+      "y" : 328
+    }
+  ],
+  "highlight" : false,
+  "mask" : "eyes_mask.png",
+  "motion" : {
+    "cursorCenterY" : 57,
+    "steadyDuringExercise" : true,
+    "stretch" : true
+  },
+  "pupilColor" : "#000000",
+  "pupilRadius" : 22,
+  "tintSockets" : true
+}

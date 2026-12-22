@@ -208,6 +208,50 @@ struct CharacterStoreTests {
         #expect(store.eyeColors["missing"] == "star")
     }
 
+    @Test func slimeLoadsWithStarEyesAndExpressions() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = CharacterStore(library: CharacterLibrary(root: base, bundled: Self.artwork), defaults: MemoryDefaults())
+        store.selectedID = "slime"
+        await store.waitForAssets()
+        let idle = store.appearance(for: .idle)
+        #expect(idle.motion.stretch == true)
+        #expect(idle.liveEyes?.config.tintSockets == true)
+        #expect(idle.motion.cursorCenterY == 57)
+        #expect(idle.blink != nil)
+        let eyes = try #require(idle.liveEyes)
+        #expect(eyes.pupilImages.count == 2)
+        let tinted = eyes.tinted("#8B5A2B")
+        #expect(tinted.pupilImages[0] === eyes.pupilImages[0])
+        let sockets = NSBitmapImageRep(cgImage: eyes.base)
+        let mask = NSBitmapImageRep(cgImage: eyes.mask)
+        for (i, eye) in eyes.config.eyes.enumerated() {
+            let x = Int(eye.x), y = Int(eye.y)
+            let center = try #require(sockets.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            #expect(center.redComponent < 0.05 && center.greenComponent < 0.05)
+            #expect(mask.colorAt(x: x, y: y)?.alphaComponent == 1)
+            #expect(mask.colorAt(x: x + 48, y: y)?.alphaComponent == 0)
+            let pupil = try #require(eyes.pupilImages[i])
+            let star = NSBitmapImageRep(cgImage: pupil)
+            for dy in -3...3 {
+                for dx in -3...3 {
+                    let centerX = i == 0 ? 18 : pupil.width / 2
+                    let centerY = i == 0 ? 21 : pupil.height / 2
+                    let pixel = try #require(star.colorAt(x: centerX + dx, y: centerY + dy))
+                    #expect(pixel.alphaComponent > 0.8)
+                }
+            }
+            #expect(eye.rangeX <= 10 && eye.rangeY <= 10)
+            #expect(Double(pupil.width) / 2 + eye.rangeX < (i == 0 ? 36 : 43))
+        }
+        #expect(store.appearance(for: .exercise).liveEyes != nil)
+        #expect(store.appearance(for: .closed).sprite === idle.blink)
+        #expect(store.appearance(for: .done).sprite !== idle.sprite)
+        let face = try #require(idle.sprite?.frames.first)
+        let bitmap = NSBitmapImageRep(cgImage: face)
+        #expect(bitmap.colorAt(x: 450, y: 100)?.alphaComponent == 0)
+        #expect(bitmap.colorAt(x: 470, y: 230)?.alphaComponent == 1)
+    }
+
     @Test func liveEyesPrecomputesCroppedMaskAndStyle() async throws {
         defer { try? FileManager.default.removeItem(at: base) }
         let store = CharacterStore(library: CharacterLibrary(root: base, bundled: Self.artwork), defaults: MemoryDefaults())
@@ -236,6 +280,7 @@ struct CharacterStoreTests {
             ("", "star", .alerting, nil),
             ("lucy", "heart", .alerting, nil),
             ("pepe", "#1E88E5", .idle, nil),
+            ("slime", "#26C6DA", .idle, nil),
         ]
 
         let scale: CGFloat = 1
