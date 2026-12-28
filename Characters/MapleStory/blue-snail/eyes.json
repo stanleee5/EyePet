@@ -1,0 +1,35 @@
+{
+  "base" : "eyes_base.overlay.png",
+  "blink" : "blink.overlay.png",
+  "eyes" : [
+    {
+      "rangeX" : 146,
+      "rangeY" : 62,
+      "x" : 228,
+      "y" : 360
+    },
+    {
+      "rangeX" : 174,
+      "rangeY" : 78,
+      "x" : 659,
+      "y" : 354
+    }
+  ],
+  "highlight" : true,
+  "highlightStyle" : "anime",
+  "irisColor" : "#312025",
+  "irisGradient" : [
+    "#100C10",
+    "#553830"
+  ],
+  "irisRadius" : 71,
+  "irisRingColor" : "#1B1010",
+  "mask" : "eyes_mask.png",
+  "motion" : {
+    "cursorCenterY" : 29,
+    "restTransition" : true,
+    "steadyDuringExercise" : true
+  },
+  "pupilColor" : "#100C10",
+  "pupilRadius" : 48
+}

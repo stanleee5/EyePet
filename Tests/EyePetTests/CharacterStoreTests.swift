@@ -99,6 +99,14 @@ struct CharacterStoreTests {
         #expect(items[1].folder.deletingLastPathComponent().lastPathComponent == "user")
     }
 
+    @Test func bundledCharactersHaveSourceGroups() throws {
+        let items = CharacterLibrary(root: base, bundled: Self.artwork).characters()
+        #expect(items.map(\.id) == ["david", "lucy", "arthur-morgan", "link", "blue-snail", "orange-mushroom",
+                                  "slime", "pepe", "pepe-bookers", "pepe-medovina", "homer", "homer-donut"])
+        #expect(items.map(\.group) == ["EdgeRunner", "EdgeRunner", "Games", "Games", "MapleStory", "MapleStory",
+                                     "MapleStory", "Meme", "Meme", "Meme", "Simpsons", "Simpsons"])
+    }
+
     @Test func restoresRenamedCharacterPreferences() throws {
         defer { try? FileManager.default.removeItem(at: base) }
         let defaults = MemoryDefaults()
@@ -208,6 +216,41 @@ struct CharacterStoreTests {
         #expect(store.eyeColors["missing"] == "star")
     }
 
+    @Test func motionAndCursorTrackingFollowAssetsAcrossFolderRenames() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        for (name, alias) in [("slime", "spring"), ("blue-snail", "shell")] {
+            try FileManager.default.copyItem(at: Self.artwork.appendingPathComponent("MapleStory").appendingPathComponent(name),
+                                             to: base.appendingPathComponent(alias))
+        }
+        let store = CharacterStore(library: CharacterLibrary(root: base, bundled: nil), defaults: MemoryDefaults())
+        let size = PetCharacter.canvasSize(scale: 1)
+        for id in ["spring", "shell"] {
+            store.selectedID = id
+            #expect(store.appearance(for: .idle).sprite != nil)
+            await store.waitForAssets()
+            let idle = store.appearance(for: .idle)
+            let thumbnail = try #require(await store.selected?.thumbnail.image())
+            #expect(thumbnail.width == 128)
+            #expect(idle.motion.cursorCenterY == (id == "spring" ? 57 : 29))
+            #expect(store.appearance(for: .closed).motion == idle.motion)
+            let exercise = PetCharacter.Motion(mode: .exercising(step: 0, remaining: 5),
+                                               exercise: .circle, motion: idle.motion, t: 1)
+            #expect(exercise.breathe == 1 && exercise.stretch == 0)
+            let gaze = CursorGaze()
+            let view = PetLayerHostView(frame: NSRect(origin: .zero, size: size))
+            view.configure(mode: .idle, exercise: nil, appearance: idle, scale: 1, fixedTime: 1, cursorGaze: gaze)
+            func frame(_ x: CGFloat) throws -> CFData {
+                gaze.value = CGSize(width: x, height: 0)
+                view.step(t: 1)
+                return try #require(view.snapshot(backingScale: 2)?.dataProvider?.data)
+            }
+            let left = try frame(-1)
+            let right = try frame(1)
+            #expect(!CFEqual(left, right))
+        }
+    }
+
     @Test func slimeLoadsWithStarEyesAndExpressions() async throws {
         defer { try? FileManager.default.removeItem(at: base) }
         let store = CharacterStore(library: CharacterLibrary(root: base, bundled: Self.artwork), defaults: MemoryDefaults())
@@ -252,6 +295,59 @@ struct CharacterStoreTests {
         #expect(bitmap.colorAt(x: 470, y: 230)?.alphaComponent == 1)
     }
 
+    @Test func blueSnailKeepsPupilsInsideEyesAndBlinksSeparatelyFromRest() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = CharacterStore(library: CharacterLibrary(root: base, bundled: Self.artwork), defaults: MemoryDefaults())
+        store.selectedID = "blue-snail"
+        await store.waitForAssets()
+        let idle = store.appearance(for: .idle)
+        #expect(idle.motion.restTransition == true)
+        #expect(idle.motion.cursorCenterY == 29)
+        let live = try #require(idle.liveEyes)
+        #expect(live.config.eyes.count == 2)
+        let mask = NSBitmapImageRep(cgImage: live.mask)
+        let face = NSBitmapImageRep(cgImage: live.base)
+        for eye in live.config.eyes {
+            for degree in 0..<360 {
+                let angle = Double(degree) * .pi / 180
+                let x = Int(eye.x + eye.rangeX * cos(angle))
+                let y = Int(eye.y + eye.rangeY * sin(angle))
+                #expect(mask.colorAt(x: x, y: y)?.alphaComponent == 1)
+                if degree.isMultiple(of: 90) {
+                    let edgeX = x + Int(live.config.pupilRadius * cos(angle))
+                    let edgeY = y + Int(live.config.pupilRadius * sin(angle))
+                    #expect(mask.colorAt(x: edgeX, y: edgeY)?.alphaComponent == 0)
+                }
+            }
+            let color = try #require(face.colorAt(x: Int(eye.x) - 25, y: Int(eye.y))?.usingColorSpace(.sRGB))
+            // 눈꺼풀의 그림자 아래에도 원래의 검은 동공이 남지 않아야 한다.
+            #expect(min(color.redComponent, color.greenComponent, color.blueComponent) > 0.78)
+            #expect(live.config.irisRadius == 71)
+        }
+        let blink = try #require(idle.blink)
+        let rest = try #require(store.appearance(for: .closed).sprite)
+        #expect(rest !== blink)
+        #expect(rest !== idle.sprite)
+        #expect(store.appearance(for: .done).sprite !== rest)
+    }
+
+    @Test func slimeNeverShowsDefaultDuringSelectionOrReload() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = CharacterStore(library: CharacterLibrary(root: base, bundled: Self.artwork), defaults: MemoryDefaults())
+        store.selectedID = "slime"
+        #expect(store.appearance(for: .idle).sprite != nil)
+        store.selectedID = "blue-snail"
+        await store.waitForAssets()
+        store.selectedID = "slime"
+        #expect(store.appearance(for: .idle).sprite?.frames.first?.width == 224)
+        store.reload()
+        #expect(store.appearance(for: .idle).sprite != nil)
+        await store.waitForAssets()
+        #expect(store.appearance(for: .idle).liveEyes?.pupilImages.count == 2)
+        store.selectedID = CharacterStore.defaultID
+        #expect(store.appearance(for: .idle).sprite == nil)
+    }
+
     @Test func liveEyesPrecomputesCroppedMaskAndStyle() async throws {
         defer { try? FileManager.default.removeItem(at: base) }
         let store = CharacterStore(library: CharacterLibrary(root: base, bundled: Self.artwork), defaults: MemoryDefaults())
@@ -281,6 +377,8 @@ struct CharacterStoreTests {
             ("lucy", "heart", .alerting, nil),
             ("pepe", "#1E88E5", .idle, nil),
             ("slime", "#26C6DA", .idle, nil),
+            ("blue-snail", nil, .idle, nil),
+            ("blue-snail", nil, .exercising(step: 0, remaining: 5), .closed),
         ]
 
         let scale: CGFloat = 1
