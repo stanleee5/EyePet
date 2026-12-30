@@ -7,21 +7,7 @@ struct CharacterSettings: View {
     var body: some View {
         Form {
             Section("캐릭터") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 10)], spacing: 10) {
-                    CharacterTile(name: "기본", isSelected: characters.selectedID == CharacterStore.defaultID) {
-                        characters.selectedID = CharacterStore.defaultID
-                    } preview: {
-                        PetCharacter(mode: .idle, exercise: nil, scale: 0.5, fixedTime: 1)
-                    }
-                    ForEach(characters.characters) { character in
-                        CharacterTile(name: character.id, isSelected: characters.selectedID == character.id) {
-                            characters.selectedID = character.id
-                        } preview: {
-                            ThumbnailView(thumbnail: character.thumbnail)
-                        }
-                    }
-                }
-                .padding(.vertical, 4)
+                CharacterGrid(characters: characters)
 
                 HStack {
                     Text("크기")
@@ -83,6 +69,47 @@ struct CharacterSettings: View {
             get: { log2(characters.scale) },
             set: { characters.scale = (pow(2, $0) * 100).rounded() / 100 }
         )
+    }
+}
+
+private struct CharacterGrid: View {
+    @ObservedObject var characters: CharacterStore
+    @State private var group: String?
+
+    var body: some View {
+        let groups = characters.characters.compactMap(\.group).reduce(into: [String]()) { list, name in
+            if list.last != name { list.append(name) }
+        }
+        let visible = characters.characters.filter { group == nil || $0.group == group }
+        if !groups.isEmpty {
+            Picker("그룹", selection: $group) {
+                Text("전체").tag(String?.none)
+                ForEach(groups, id: \.self) { name in
+                    Text(name).tag(Optional(name))
+                }
+            }
+        }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 10)], spacing: 10) {
+            if group == nil {
+                CharacterTile(name: "기본", isSelected: characters.selectedID == CharacterStore.defaultID) {
+                    characters.selectedID = CharacterStore.defaultID
+                } preview: {
+                    PetCharacter(mode: .idle, exercise: nil, scale: 0.5, fixedTime: 1)
+                }
+            }
+            ForEach(visible) { character in
+                CharacterTile(name: character.id, isSelected: characters.selectedID == character.id) {
+                    characters.selectedID = character.id
+                } preview: {
+                    ThumbnailView(thumbnail: character.thumbnail)
+                }
+                .help(character.group ?? character.id)
+            }
+        }
+        .padding(.vertical, 4)
+        .onChange(of: groups) { names in
+            if let group, !names.contains(group) { self.group = nil }
+        }
     }
 }
 
