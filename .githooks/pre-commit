@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+
+git diff --cached --check
+
+# Read the index so partially staged files are checked as they will be committed.
+git diff --cached --name-only --diff-filter=ACMRT -z -- '*.swift' |
+    while IFS= read -r -d '' file; do
+        git cat-file blob ":$file" |
+            xcrun swift-format lint --configuration .swift-format --assume-filename "$file" -
+    done

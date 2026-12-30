@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+
+title=$(head -n 1 "$1")
+case "$title" in
+    "Merge "*|"Revert \""*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+
+pattern='^[a-z][a-z0-9-]*\([[:alnum:]][[:alnum:]_./-]*\)!?: [^[:space:]]'
+if ! [[ "$title" =~ $pattern ]]; then
+    echo '커밋 제목은 type(scope): description 형식으로 작성하세요.' >&2
+    echo '예) fix(rendering): pause hidden pets' >&2
+    exit 1
+fi
