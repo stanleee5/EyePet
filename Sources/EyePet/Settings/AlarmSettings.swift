@@ -24,8 +24,7 @@ struct AlarmSettings: View {
                     Text("분")
                 }
                 Text("지금: \(formatMinutes(state.intervalMinutes))마다 알림. 최소 1분, 최대 \(formatMinutes(PetState.intervalRange.upperBound))까지 정할 수 있어요. 바꾸면 타이머가 새로 시작돼요. 맥북 덮개를 닫아 둔 동안은 타이머가 멈춰요.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .captionStyle()
             }
 
             Section("미루기") {
@@ -39,11 +38,18 @@ struct AlarmSettings: View {
             }
 
             Section {
-                LabeledContent("다음 눈 운동까지", value: state.mode == .idle ? formatCountdown(state.secondsUntilAlarm) : "지금!")
+                LabeledContent("다음 눈 운동까지") {
+                    if state.mode == .idle {
+                        AlarmCountdown(state: state)
+                    } else {
+                        Text("지금!")
+                    }
+                }
                 LabeledContent("오늘 완료", value: "\(state.completedToday)회")
             }
         }
         .formStyle(.grouped)
+        .onAppear { state.refreshCompletedToday() }
     }
 
     private var hours: Binding<Int> {
@@ -74,8 +80,7 @@ private struct LoginItemToggle: View {
                 .foregroundStyle(.red)
         } else if SMAppService.mainApp.status == .requiresApproval {
             Text("시스템 설정 → 일반 → 로그인 항목에서 허용해 주세요.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .captionStyle()
         }
     }
 

@@ -77,7 +77,7 @@ struct PetView: View {
     @ViewBuilder private var bubbleContent: some View {
         switch state.mode {
         case .idle:
-            Text("다음 눈 운동까지 \(formatCountdown(state.secondsUntilAlarm))")
+            AlarmCountdown(state: state, prefix: "다음 눈 운동까지 ")
                 .font(.system(size: 12, weight: .medium))
 
         case .alerting:

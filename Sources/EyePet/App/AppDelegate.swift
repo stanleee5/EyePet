@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private let state = PetState()
     private let characters = CharacterStore()
     private var petWindow: PetWindowController!
@@ -16,25 +16,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setupStatusItem()
 
         state.onAlert = { [weak self] in self?.panel.orderFrontRegardless() }
-        state.onExerciseStarted = { [weak self] in self?.panel.orderFrontRegardless() }
+        state.onExerciseStarted = state.onAlert
         state.onCompleted = { [weak self] in
             if self?.state.mode == .idle { self?.characters.exerciseCompleted() }
         }
         characters.isBusy = { [weak self] in self?.state.mode != .idle }
         state.$mode
-            .sink { [weak self] mode in
-                self?.statusItem.button?.title = mode == .alerting ? "👀❗️" : "👀"
-            }
+            .map { $0 == .alerting ? "👀❗️" : "👀" }
+            .removeDuplicates()
+            .sink { [weak self] in self?.statusItem.button?.title = $0 }
             .store(in: &cancellables)
 
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.state.handleWake()
         }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.state.handleSleep()
         }
 
@@ -64,32 +61,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setupPanel() {
         petWindow = PetWindowController(characters: characters)
-        let placement = petWindow.placement
         petWindow.setContent(PetView(
             state: state,
             characters: characters,
-            placement: placement,
+            placement: petWindow.placement,
             onDrag: { [weak self] ended in
                 if ended { self?.petWindow.dragEnded() } else { self?.petWindow.dragChanged() }
             },
             onOpenSettings: { [weak self] in self?.openSettings() },
-            onHide: { [weak self] in self?.panel.orderOut(nil) },
+            onHide: { [weak self] in self?.togglePet() },
             onQuit: { NSApp.terminate(nil) }
         ))
         panel.orderFrontRegardless()
     }
 
-    // MARK: - 메뉴바
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.title = "👀"
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        state.refreshCompletedToday()
         menu.removeAllItems()
 
         menu.addItem(disabledItem(statusText()))
@@ -154,11 +149,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ))
             window.styleMask = [.titled, .closable]
             window.title = "EyePet 설정"
+            window.delegate = self
             window.isReleasedWhenClosed = false
             window.setContentSize(window.contentViewController!.view.fittingSize)  // 크기를 먼저 정해야 가운데 정렬이 맞는다
             window.center()
             settingsWindow = window
         }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, window === settingsWindow else { return }
+        // 숨은 탭에서 미리보기의 TimelineView가 계속 실행되지 않도록 뷰 트리도 해제한다.
+        window.contentViewController = nil
+        settingsWindow = nil
     }
 
     @objc private func togglePet() {

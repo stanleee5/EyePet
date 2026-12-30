@@ -171,4 +171,45 @@ struct PetStateTests {
         #expect(state.routine.filter(\.enabled).map(\.kind) == [.circleLeft, .circle])
         #expect(state.routineSeconds == 10)
     }
+
+    @Test func idleTimerSchedulesOnDemandInsteadOfPollingEverySecond() throws {
+        var now = date(20)
+        var elapsed = 0.0
+        let state = PetState(defaults: MemoryDefaults(), now: { now }, uptime: { elapsed })
+        let idleFire = try #require(state.nextTimerFireDate)
+        #expect(idleFire.timeIntervalSinceNow > 3500)
+
+        state.handleSleep()
+        #expect(state.nextTimerFireDate == nil)
+        now += 600
+        state.handleWake()
+        #expect(try #require(state.nextTimerFireDate).timeIntervalSinceNow > 3500)
+
+        state.routine = [ExerciseStep(kind: .closed, seconds: 5)]
+        state.startExercise()
+        let exerciseFire = try #require(state.nextTimerFireDate)
+        #expect(exerciseFire.timeIntervalSinceNow <= 2)
+
+        elapsed += 5
+        state.tick()
+        #expect(state.mode == .awaitingConfirm)
+        #expect(state.nextTimerFireDate == nil)
+
+        state.confirmDone()
+        #expect(state.mode == .celebrating)
+        #expect(state.nextTimerFireDate == nil)
+    }
+
+    @Test func backwardClockJumpDuringAlertingKeepsNagIntervalBounded() throws {
+        var now = date(20, hour: 15)
+        let state = PetState(defaults: MemoryDefaults(), now: { now })
+        now += 60 * 60
+        state.tick()
+        #expect(state.mode == .alerting)
+
+        now -= 60 * 60
+        state.tick()
+        let fire = try #require(state.nextTimerFireDate)
+        #expect(fire.timeIntervalSinceNow <= PetState.nagInterval + 2)
+    }
 }
